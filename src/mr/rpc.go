@@ -21,3 +21,6 @@ type ExampleReply struct {
 
 // Add your RPC definitions here.
 
+type Task struct {
+	Filename string
+}

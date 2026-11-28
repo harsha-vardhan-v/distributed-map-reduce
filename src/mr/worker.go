@@ -5,6 +5,8 @@ import "log"
 import "net/rpc"
 import "hash/fnv"
 import "os"
+import "io/ioutil"
+import "encoding/json"
 
 
 // Map functions return a slice of KeyValue.
@@ -34,7 +36,41 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 
 	// uncomment to send the Example RPC to the coordinator.
 	// CallExample()
+	args := Task{Filename: ""}
+	reply := Task{}
 
+
+	call("Coordinator.GetTask", &args, &reply)
+	fmt.Println("Received filename: ", reply.Filename)
+
+	callMapTask(mapf, reply.Filename)
+
+}
+
+func callMapTask(mapf func(string, string) []KeyValue, filename string) {
+	file, err := os.Open(filename)
+	defer file.Close()
+	if err != nil {
+		log.Fatalf("cannot open %v", filename)
+	}
+	content, err := ioutil.ReadAll(file)
+	if err != nil {
+		log.Fatalf("cannot read %v", filename)
+	}
+
+	kva := mapf(filename, string(content))
+	fmt.Println("Map function output: ")
+
+	intFileName := "mr-0-0"
+	intFile, err := os.OpenFile(intFileName, os.O_CREATE|os.O_WRONLY, 0666)
+	defer intFile.Close()
+	if err != nil {
+		log.Fatalf("cannot open intermediate file %v", intFileName)
+	}
+	enc := json.NewEncoder(intFile)
+	for _, kv := range kva {
+		enc.Encode(&kv)
+	}
 }
 
 // example function to show how to make an RPC call to the coordinator.
@@ -75,9 +111,10 @@ func call(rpcname string, args interface{}, reply interface{}) bool {
 	}
 	defer c.Close()
 
-	if err := c.Call(rpcname, args, reply); err == nil {
-		return true
+	if err := c.Call(rpcname, args, reply); err != nil {
+		log.Printf("%d: call failed err %v", os.Getpid(), err)
+		return false
 	}
-	log.Printf("%d: call failed err %v", os.Getpid(), err)
-	return false
+	
+	return true
 }
