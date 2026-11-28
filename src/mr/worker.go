@@ -49,10 +49,10 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 
 func callMapTask(mapf func(string, string) []KeyValue, filename string) {
 	file, err := os.Open(filename)
-	defer file.Close()
 	if err != nil {
 		log.Fatalf("cannot open %v", filename)
 	}
+	defer file.Close()
 	content, err := ioutil.ReadAll(file)
 	if err != nil {
 		log.Fatalf("cannot read %v", filename)
@@ -63,10 +63,10 @@ func callMapTask(mapf func(string, string) []KeyValue, filename string) {
 
 	intFileName := "mr-0-0"
 	intFile, err := os.OpenFile(intFileName, os.O_CREATE|os.O_WRONLY, 0666)
-	defer intFile.Close()
 	if err != nil {
 		log.Fatalf("cannot open intermediate file %v", intFileName)
 	}
+	defer intFile.Close()
 	enc := json.NewEncoder(intFile)
 	for _, kv := range kva {
 		enc.Encode(&kv)
