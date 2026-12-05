@@ -22,8 +22,10 @@ func (c *Coordinator) Example(args *ExampleArgs, reply *ExampleReply) error {
 	return nil
 }
 
-func (c *Coordinator) GetTask(args *Task, reply *Task) error {
+func (c *Coordinator) GetMapTask(args *Task, reply *Task) error {
+	reply.Id = 0
 	reply.Filename = c.files[0]
+	reply.Type = Map
 	return nil
 }
 

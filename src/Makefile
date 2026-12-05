@@ -67,6 +67,6 @@ endif
 
 clean:
 	find main -maxdepth 1 -type f ! -name '*.*' -delete
-	rm -f main/mr-out-*; rm -f main/*.so
+	rm -f main/mr-out-*; rm -f main/*.so; rm -f main/sock*
 	rm -rf mr/mr-tmp-*
 	rm -f mrapps/*.so

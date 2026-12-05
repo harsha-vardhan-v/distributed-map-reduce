@@ -40,36 +40,46 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 	reply := Task{}
 
 
-	call("Coordinator.GetTask", &args, &reply)
+	call("Coordinator.GetMapTask", &args, &reply)
 	fmt.Println("Received filename: ", reply.Filename)
 
-	callMapTask(mapf, reply.Filename)
+	callMapTask(mapf, reply)
 
 }
 
-func callMapTask(mapf func(string, string) []KeyValue, filename string) {
-	file, err := os.Open(filename)
+func callMapTask(mapf func(string, string) []KeyValue, task Task) {
+	file, err := os.Open(task.Filename)
 	if err != nil {
-		log.Fatalf("cannot open %v", filename)
+		log.Fatalf("cannot open %v", task.Filename)
 	}
 	defer file.Close()
 	content, err := ioutil.ReadAll(file)
 	if err != nil {
-		log.Fatalf("cannot read %v", filename)
+		log.Fatalf("cannot read %v", task.Filename)
 	}
 
-	kva := mapf(filename, string(content))
-	fmt.Println("Map function output: ")
+	kva := mapf(task.Filename, string(content))
+	// fmt.Println("Map function output: ")
 
-	intFileName := "mr-0-0"
-	intFile, err := os.OpenFile(intFileName, os.O_CREATE|os.O_WRONLY, 0666)
-	if err != nil {
-		log.Fatalf("cannot open intermediate file %v", intFileName)
-	}
-	defer intFile.Close()
-	enc := json.NewEncoder(intFile)
+	buckets := make([][]KeyValue, NReduce)
 	for _, kv := range kva {
-		enc.Encode(&kv)
+		bucket := ihash(kv.Key) % NReduce
+		buckets[bucket] = append(buckets[bucket], kv)
+	}
+
+	for i := 0; i < NReduce; i++ {
+		intFileName := fmt.Sprintf("mr-0-%d", i)
+		intFile, err := os.OpenFile(intFileName, os.O_CREATE|os.O_WRONLY, 0666)
+		if err != nil {
+			log.Fatalf("cannot open intermediate file %v", intFileName)
+		}
+
+		enc := json.NewEncoder(intFile)
+		for _, kv := range kva {
+			enc.Encode(&kv)
+		}
+
+		intFile.Close()
 	}
 }
 
