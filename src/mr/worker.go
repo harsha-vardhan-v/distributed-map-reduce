@@ -68,7 +68,7 @@ func callMapTask(mapf func(string, string) []KeyValue, task Task) {
 	}
 
 	for i := 0; i < NReduce; i++ {
-		intFileName := fmt.Sprintf("mr-0-%d", i)
+		intFileName := fmt.Sprintf("mr-%d-%d", task.Id, i)
 		intFile, err := os.OpenFile(intFileName, os.O_CREATE|os.O_WRONLY, 0666)
 		if err != nil {
 			log.Fatalf("cannot open intermediate file %v", intFileName)
