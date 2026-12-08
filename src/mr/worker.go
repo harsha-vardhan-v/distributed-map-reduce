@@ -41,21 +41,39 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 
 
 	call("Coordinator.GetMapTask", &args, &reply)
+	if reply.Id == -1 {
+		fmt.Println("No map tasks available. Exiting worker.")
+		return
+	}
+
 	fmt.Println("Received filename: ", reply.Filename)
 
-	callMapTask(mapf, reply)
+	err := callMapTask(mapf, reply)
+	if err != nil {
+		log.Fatalf("Error occurred while calling map task: %v", err)
+	}
 
+	var statusReply bool
+	call("Coordinator.CompleteMapTask", &reply.Id, &statusReply)
+
+	if statusReply {
+		fmt.Println("Map task completed successfully for file: ", reply.Filename)
+	} else {
+		fmt.Println("Failed to complete map task for file: ", reply.Filename)
+	}
 }
 
-func callMapTask(mapf func(string, string) []KeyValue, task Task) {
+func callMapTask(mapf func(string, string) []KeyValue, task Task) error {
 	file, err := os.Open(task.Filename)
 	if err != nil {
 		log.Fatalf("cannot open %v", task.Filename)
+		return err
 	}
 	defer file.Close()
 	content, err := ioutil.ReadAll(file)
 	if err != nil {
 		log.Fatalf("cannot read %v", task.Filename)
+		return err
 	}
 
 	kva := mapf(task.Filename, string(content))
@@ -72,6 +90,7 @@ func callMapTask(mapf func(string, string) []KeyValue, task Task) {
 		intFile, err := os.OpenFile(intFileName, os.O_CREATE|os.O_WRONLY, 0666)
 		if err != nil {
 			log.Fatalf("cannot open intermediate file %v", intFileName)
+			return err
 		}
 
 		enc := json.NewEncoder(intFile)
@@ -81,6 +100,8 @@ func callMapTask(mapf func(string, string) []KeyValue, task Task) {
 
 		intFile.Close()
 	}
+
+	return nil
 }
 
 // example function to show how to make an RPC call to the coordinator.

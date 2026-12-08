@@ -1,10 +1,12 @@
 package mr
 
+import "fmt"
 import "log"
 import "net"
 import "os"
 import "net/rpc"
 import "net/http"
+import "sync"
 
 type TaskStatus int
 
@@ -22,6 +24,7 @@ type MapTask struct {
 type Coordinator struct {
 	// Your definitions here.
 	files []string
+	mu sync.Mutex
 	mapTasks []MapTask
 
 }
@@ -44,29 +47,53 @@ func (c *Coordinator) createMapTasks() {
 			Filename: filename,
 		}
 
+		c.mu.Lock()
 		c.mapTasks = append(c.mapTasks, 
 			MapTask{
 				Task: mapTask,
 				Status: Idle,
 			})
+		c.mu.Unlock()
 	}
 }
 
 func (c *Coordinator) GetMapTask(args *Task, reply *Task) error {
-	taskId := 0
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
-	for i, task := range c.mapTasks {
-		if task.Status == Idle {
-			taskId = i
-			break
+	for i := range c.mapTasks {
+		if c.mapTasks[i].Status == Idle {
+			c.mapTasks[i].Status = InProgress
+			reply.Id = c.mapTasks[i].Task.Id
+			reply.Type = c.mapTasks[i].Task.Type
+			reply.Filename = c.mapTasks[i].Task.Filename
+
+			fmt.Printf("Assigned map task with ID %d to worker\n", reply.Id)
+			return nil
 		}
 	}
 
-	reply.Id = c.mapTasks[taskId].Task.Id
-	reply.Type = c.mapTasks[taskId].Task.Type
-	reply.Filename = c.mapTasks[taskId].Task.Filename
+	reply.Id = -1
+	reply.Type = Map
+	reply.Filename = ""
+
+	fmt.Println("No idle map tasks available, worker will wait")
+	return nil
+}
+
+func (c *Coordinator) CompleteMapTask(args *int, reply *bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	
-	c.mapTasks[taskId].Status = InProgress
+	if *args < 0 || *args >= len(c.mapTasks) {
+		*reply = false
+		return fmt.Errorf("Invalid map task ID: %d", *args)
+	}
+
+	c.mapTasks[*args].Status = Completed
+	fmt.Printf("Map task with ID %d marked as completed\n", *args)
+
+	*reply = true
 
 	return nil
 }
