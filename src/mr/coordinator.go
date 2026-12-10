@@ -16,7 +16,7 @@ const (
 	Completed
 )
 
-type MapTask struct {
+type TaskTrack struct {
 	Task Task
 	Status TaskStatus
 }
@@ -25,8 +25,9 @@ type Coordinator struct {
 	// Your definitions here.
 	files []string
 	mu sync.Mutex
-	mapTasks []MapTask
-
+	mapTasks []TaskTrack
+	pendingMapTasks int
+	reduceTasks []TaskTrack
 }
 
 // Your code here -- RPC handlers for the worker to call.
@@ -49,12 +50,16 @@ func (c *Coordinator) createMapTasks() {
 
 		c.mu.Lock()
 		c.mapTasks = append(c.mapTasks, 
-			MapTask{
+			TaskTrack{
 				Task: mapTask,
 				Status: Idle,
 			})
 		c.mu.Unlock()
 	}
+
+	c.mu.Lock()
+	c.pendingMapTasks = len(c.mapTasks)
+	c.mu.Unlock()
 }
 
 func (c *Coordinator) GetMapTask(args *Task, reply *Task) error {
@@ -91,11 +96,34 @@ func (c *Coordinator) CompleteMapTask(args *int, reply *bool) error {
 	}
 
 	c.mapTasks[*args].Status = Completed
+	c.pendingMapTasks--
+
 	fmt.Printf("Map task with ID %d marked as completed\n", *args)
 
 	*reply = true
 
+	if c.pendingMapTasks == 0 {
+		fmt.Println("All map tasks completed. Coordinator can proceed to reduce phase.")
+		c.createReduceTasksLocked()
+	}
+
 	return nil
+}
+
+func (c *Coordinator) createReduceTasksLocked() {
+	for i := 0; i < NReduce; i++ {
+		reduceTask := Task{
+			Id: i,
+			Type: Reduce,
+			Filename: "", // Reduce tasks don't have a specific filename
+		}
+
+		c.reduceTasks = append(c.reduceTasks,
+			TaskTrack{
+				Task: reduceTask,
+				Status: Idle,
+			})
+	}
 }
 
 // start a thread that listens for RPCs from worker.go

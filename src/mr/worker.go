@@ -39,27 +39,28 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 	args := Task{Filename: ""}
 	reply := Task{}
 
+	for {
+		call("Coordinator.GetMapTask", &args, &reply)
+		if reply.Id == -1 {
+			fmt.Println("No map tasks available. Exiting worker.")
+			break
+		}
 
-	call("Coordinator.GetMapTask", &args, &reply)
-	if reply.Id == -1 {
-		fmt.Println("No map tasks available. Exiting worker.")
-		return
-	}
+		fmt.Println("Received filename: ", reply.Filename)
 
-	fmt.Println("Received filename: ", reply.Filename)
+		err := callMapTask(mapf, reply)
+		if err != nil {
+			log.Fatalf("Error occurred while calling map task: %v", err)
+		}
 
-	err := callMapTask(mapf, reply)
-	if err != nil {
-		log.Fatalf("Error occurred while calling map task: %v", err)
-	}
+		var statusReply bool
+		call("Coordinator.CompleteMapTask", &reply.Id, &statusReply)
 
-	var statusReply bool
-	call("Coordinator.CompleteMapTask", &reply.Id, &statusReply)
-
-	if statusReply {
-		fmt.Println("Map task completed successfully for file: ", reply.Filename)
-	} else {
-		fmt.Println("Failed to complete map task for file: ", reply.Filename)
+		if statusReply {
+			fmt.Println("Map task completed successfully for file: ", reply.Filename)
+		} else {
+			fmt.Println("Failed to complete map task for file: ", reply.Filename)
+		}
 	}
 }
 
