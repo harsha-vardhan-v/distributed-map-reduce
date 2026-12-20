@@ -22,12 +22,14 @@ type TaskTrack struct {
 }
 
 type Coordinator struct {
+	
 	// Your definitions here.
 	files []string
 	mu sync.Mutex
 	mapTasks []TaskTrack
 	pendingMapTasks int
 	reduceTasks []TaskTrack
+	pendingReduceTasks int
 }
 
 // Your code here -- RPC handlers for the worker to call.
@@ -62,10 +64,7 @@ func (c *Coordinator) createMapTasks() {
 	c.mu.Unlock()
 }
 
-func (c *Coordinator) GetMapTask(args *Task, reply *Task) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
+func (c *Coordinator) getMapTaskLocked(args *Task, reply *Task) error {
 	for i := range c.mapTasks {
 		if c.mapTasks[i].Status == Idle {
 			c.mapTasks[i].Status = InProgress
@@ -79,7 +78,7 @@ func (c *Coordinator) GetMapTask(args *Task, reply *Task) error {
 	}
 
 	reply.Id = -1
-	reply.Type = Map
+	reply.Type = Wait
 	reply.Filename = ""
 
 	fmt.Println("No idle map tasks available, worker will wait")
@@ -116,6 +115,7 @@ func (c *Coordinator) createReduceTasksLocked() {
 			Id: i,
 			Type: Reduce,
 			Filename: "", // Reduce tasks don't have a specific filename
+			NMap: len(c.files), // Pass the number of map tasks to the reduce task
 		}
 
 		c.reduceTasks = append(c.reduceTasks,
@@ -123,7 +123,51 @@ func (c *Coordinator) createReduceTasksLocked() {
 				Task: reduceTask,
 				Status: Idle,
 			})
+
+		fmt.Printf("Created reduce task with ID %d\n", i)
 	}
+
+	c.pendingReduceTasks = len(c.reduceTasks)
+}
+
+func (c *Coordinator) getReduceTasksLocked(args *Task, reply *Task) error {
+	for i := range c.reduceTasks {
+		if c.reduceTasks[i].Status == Idle {
+			c.reduceTasks[i].Status = InProgress
+			reply.Id = c.reduceTasks[i].Task.Id
+			reply.Type = c.reduceTasks[i].Task.Type
+			reply.Filename = c.reduceTasks[i].Task.Filename
+			reply.NMap = c.reduceTasks[i].Task.NMap
+
+			fmt.Printf("Assigned reduce task with ID %d to worker\n", reply.Id)
+			return nil
+		}
+	}
+
+	reply.Id = -1
+	reply.Type = Wait
+	reply.Filename = ""
+
+	fmt.Println("No idle reduce tasks available, worker will wait")
+	return nil
+}
+
+func (c *Coordinator) GetTask(args *Task, reply *Task) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.pendingMapTasks > 0 {
+		return c.getMapTaskLocked(args, reply)
+	} else if c.pendingReduceTasks > 0 {
+		return c.getReduceTasksLocked(args, reply)
+	}
+
+
+	reply.Id = -1
+	reply.Type = Exit
+	reply.Filename = ""
+	fmt.Println("All tasks completed. Worker can exit.")
+	return nil
 }
 
 // start a thread that listens for RPCs from worker.go
@@ -144,7 +188,12 @@ func (c *Coordinator) Done() bool {
 	ret := false
 
 	// Your code here.
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
+	if c.pendingMapTasks == 0 && c.pendingReduceTasks == 0 {
+		ret = true
+	}
 
 	return ret
 }

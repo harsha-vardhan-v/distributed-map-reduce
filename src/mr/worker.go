@@ -6,7 +6,11 @@ import "net/rpc"
 import "hash/fnv"
 import "os"
 import "io/ioutil"
+import "io"
 import "encoding/json"
+import "time"
+import "maps"
+import "slices"
 
 
 // Map functions return a slice of KeyValue.
@@ -36,30 +40,50 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 
 	// uncomment to send the Example RPC to the coordinator.
 	// CallExample()
-	args := Task{Filename: ""}
-	reply := Task{}
-
+	
 	for {
-		call("Coordinator.GetMapTask", &args, &reply)
-		if reply.Id == -1 {
-			fmt.Println("No map tasks available. Exiting worker.")
+		args := Task{Filename: ""}
+		reply := Task{}
+		
+		call("Coordinator.GetTask", &args, &reply)
+		if reply.Type == Exit {
+			fmt.Println("No tasks available. Exiting worker.")
 			break
 		}
 
-		fmt.Println("Received filename: ", reply.Filename)
-
-		err := callMapTask(mapf, reply)
-		if err != nil {
-			log.Fatalf("Error occurred while calling map task: %v", err)
+		if reply.Type == Wait {
+			fmt.Println("No tasks available. Worker will wait.")
+			time.Sleep(1 * time.Second)
+			continue
 		}
 
-		var statusReply bool
-		call("Coordinator.CompleteMapTask", &reply.Id, &statusReply)
+		if reply.Type == Map {
+			fmt.Println("Received filename: ", reply.Filename)
 
-		if statusReply {
-			fmt.Println("Map task completed successfully for file: ", reply.Filename)
-		} else {
-			fmt.Println("Failed to complete map task for file: ", reply.Filename)
+			err := callMapTask(mapf, reply)
+			if err != nil {
+				log.Fatalf("Error occurred while calling map task: %v", err)
+			}
+
+			// Notify the coordinator that the map task is complete
+			var statusReply bool
+			call("Coordinator.CompleteMapTask", &reply.Id, &statusReply)
+
+			if statusReply {
+				fmt.Println("Map task completed successfully for file: ", reply.Filename)
+			} else {
+				fmt.Println("Failed to complete map task for file: ", reply.Filename)
+			}
+
+		}
+
+		if reply.Type == Reduce {
+			fmt.Println("Received reduce task with ID: ", reply.Id)
+
+			err := callReduceTask(reducef, reply)
+			if err != nil {
+				log.Fatalf("Error occurred while calling map task: %v", err)
+			}
 		}
 	}
 }
@@ -100,6 +124,61 @@ func callMapTask(mapf func(string, string) []KeyValue, task Task) error {
 		}
 
 		intFile.Close()
+	}
+
+	return nil
+}
+
+func callReduceTask(reducef func(string, []string) string, task Task) error {
+	kva := []KeyValue{}
+
+	fmt.Printf("Received Task:\n")
+	fmt.Printf("ID: %d\n", task.Id)
+	fmt.Printf("Type: %v\n", task.Type)
+	fmt.Printf("Filename: %v\n", task.Filename)
+	fmt.Printf("NMap: %v\n", task.NMap)
+	
+	for i := 0; i < task.NMap; i++ {
+		intFileName := fmt.Sprintf("mr-%d-%d", i, task.Id)
+
+		intFile, err := os.Open(intFileName)
+		if err != nil {
+			log.Fatalf("cannot open %v", intFileName)
+			return err
+		}
+
+		dec := json.NewDecoder(intFile)
+		for {
+			var kv KeyValue
+			if err := dec.Decode(&kv); err != nil && err == io.EOF {
+				break
+			}
+			kva = append(kva, kv)
+		}
+
+		intFile.Close()
+	}
+
+	valuesByKey := make(map[string][]string)
+
+	for _, kv := range kva {
+		valuesByKey[kv.Key] = append(valuesByKey[kv.Key], kv.Value)
+	}
+
+	out, err := os.Create(fmt.Sprintf("mr-out-%d", task.Id))
+	if err != nil {
+		return err
+	}
+	defer out.Close()
+
+	keys := slices.Collect(maps.Keys(valuesByKey))
+
+	for _, key := range keys {
+		result := reducef(key, valuesByKey[key])
+
+		if _, err := fmt.Fprintf(out, "%v %v\n", key, result); err != nil {
+			return err
+		}
 	}
 
 	return nil

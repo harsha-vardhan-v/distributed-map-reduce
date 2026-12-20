@@ -27,10 +27,13 @@ type TaskType int
 const (
 	Map TaskType = iota
 	Reduce
+	Wait
+	Exit
 )
 
 type Task struct {
 	Id int
 	Type TaskType
 	Filename string
+	NMap int
 }
