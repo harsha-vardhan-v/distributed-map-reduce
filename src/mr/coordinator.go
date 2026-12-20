@@ -30,6 +30,7 @@ type Coordinator struct {
 	pendingMapTasks int
 	reduceTasks []TaskTrack
 	pendingReduceTasks int
+	nReduce int
 }
 
 // Your code here -- RPC handlers for the worker to call.
@@ -48,6 +49,7 @@ func (c *Coordinator) createMapTasks() {
 			Id: i,
 			Type: Map,
 			Filename: filename,
+			NReduce: c.nReduce,
 		}
 
 		c.mu.Lock()
@@ -71,6 +73,7 @@ func (c *Coordinator) getMapTaskLocked(args *Task, reply *Task) error {
 			reply.Id = c.mapTasks[i].Task.Id
 			reply.Type = c.mapTasks[i].Task.Type
 			reply.Filename = c.mapTasks[i].Task.Filename
+			reply.NReduce = c.mapTasks[i].Task.NReduce
 
 			fmt.Printf("Assigned map task with ID %d to worker\n", reply.Id)
 			return nil
@@ -110,7 +113,7 @@ func (c *Coordinator) CompleteMapTask(args *int, reply *bool) error {
 }
 
 func (c *Coordinator) createReduceTasksLocked() {
-	for i := 0; i < NReduce; i++ {
+	for i := 0; i < c.nReduce; i++ {
 		reduceTask := Task{
 			Id: i,
 			Type: Reduce,
@@ -149,6 +152,29 @@ func (c *Coordinator) getReduceTasksLocked(args *Task, reply *Task) error {
 	reply.Filename = ""
 
 	fmt.Println("No idle reduce tasks available, worker will wait")
+	return nil
+}
+
+func (c *Coordinator) CompleteReduceTask(args *int, reply *bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	
+	if *args < 0 || *args >= c.nReduce {
+		*reply = false
+		return fmt.Errorf("Invalid reduce task ID: %d", *args)
+	}
+
+	c.reduceTasks[*args].Status = Completed
+	c.pendingReduceTasks--
+
+	fmt.Printf("Reduce task with ID %d marked as completed\n", *args)
+
+	*reply = true
+
+	if c.pendingReduceTasks == 0 {
+		fmt.Println("All reduce tasks completed. Coordinator can proceed to reduce phase.")
+	}
+
 	return nil
 }
 
@@ -206,6 +232,7 @@ func MakeCoordinator(sockname string, files []string, nReduce int) *Coordinator 
 
 	// Your code here.
 	c.files = files
+	c.nReduce = nReduce
 
 	c.createMapTasks()
 

@@ -44,7 +44,7 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 	for {
 		args := Task{Filename: ""}
 		reply := Task{}
-		
+
 		call("Coordinator.GetTask", &args, &reply)
 		if reply.Type == Exit {
 			fmt.Println("No tasks available. Exiting worker.")
@@ -84,6 +84,16 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 			if err != nil {
 				log.Fatalf("Error occurred while calling map task: %v", err)
 			}
+
+			// Notify the coordinator that the reduce task is complete
+			var statusReply bool
+			call("Coordinator.CompleteReduceTask", &reply.Id, &statusReply)
+
+			if statusReply {
+				fmt.Println("Reduce task completed successfully for Task Id: ", reply.Id)
+			} else {
+				fmt.Println("Failed to complete reduce task for Task Id: ", reply.Id)
+			}
 		}
 	}
 }
@@ -104,13 +114,13 @@ func callMapTask(mapf func(string, string) []KeyValue, task Task) error {
 	kva := mapf(task.Filename, string(content))
 	// fmt.Println("Map function output: ")
 
-	buckets := make([][]KeyValue, NReduce)
+	buckets := make([][]KeyValue, task.NReduce)
 	for _, kv := range kva {
-		bucket := ihash(kv.Key) % NReduce
+		bucket := ihash(kv.Key) % task.NReduce
 		buckets[bucket] = append(buckets[bucket], kv)
 	}
 
-	for i := 0; i < NReduce; i++ {
+	for i := 0; i < task.NReduce; i++ {
 		intFileName := fmt.Sprintf("mr-%d-%d", task.Id, i)
 		intFile, err := os.OpenFile(intFileName, os.O_CREATE|os.O_WRONLY, 0666)
 		if err != nil {
@@ -131,12 +141,6 @@ func callMapTask(mapf func(string, string) []KeyValue, task Task) error {
 
 func callReduceTask(reducef func(string, []string) string, task Task) error {
 	kva := []KeyValue{}
-
-	fmt.Printf("Received Task:\n")
-	fmt.Printf("ID: %d\n", task.Id)
-	fmt.Printf("Type: %v\n", task.Type)
-	fmt.Printf("Filename: %v\n", task.Filename)
-	fmt.Printf("NMap: %v\n", task.NMap)
 	
 	for i := 0; i < task.NMap; i++ {
 		intFileName := fmt.Sprintf("mr-%d-%d", i, task.Id)

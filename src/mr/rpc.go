@@ -20,8 +20,6 @@ type ExampleReply struct {
 }
 
 // Add your RPC definitions here.
-const NReduce = 5
-
 type TaskType int
 
 const (
@@ -36,4 +34,5 @@ type Task struct {
 	Type TaskType
 	Filename string
 	NMap int
+	NReduce int
 }
