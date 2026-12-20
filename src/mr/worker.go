@@ -47,18 +47,18 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 
 		call("Coordinator.GetTask", &args, &reply)
 		if reply.Type == Exit {
-			fmt.Println("No tasks available. Exiting worker.")
+			// fmt.Println("No tasks available. Exiting worker.")
 			break
 		}
 
 		if reply.Type == Wait {
-			fmt.Println("No tasks available. Worker will wait.")
+			// fmt.Println("No tasks available. Worker will wait.")
 			time.Sleep(1 * time.Second)
 			continue
 		}
 
 		if reply.Type == Map {
-			fmt.Println("Received filename: ", reply.Filename)
+			// fmt.Println("Received filename: ", reply.Filename)
 
 			err := callMapTask(mapf, reply)
 			if err != nil {
@@ -69,16 +69,16 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 			var statusReply bool
 			call("Coordinator.CompleteMapTask", &reply.Id, &statusReply)
 
-			if statusReply {
-				fmt.Println("Map task completed successfully for file: ", reply.Filename)
-			} else {
-				fmt.Println("Failed to complete map task for file: ", reply.Filename)
-			}
+			// if statusReply {
+			// 	fmt.Println("Map task completed successfully for file: ", reply.Filename)
+			// } else {
+			// 	fmt.Println("Failed to complete map task for file: ", reply.Filename)
+			// }
 
 		}
 
 		if reply.Type == Reduce {
-			fmt.Println("Received reduce task with ID: ", reply.Id)
+			// fmt.Println("Received reduce task with ID: ", reply.Id)
 
 			err := callReduceTask(reducef, reply)
 			if err != nil {
@@ -89,11 +89,11 @@ func Worker(sockname string, mapf func(string, string) []KeyValue,
 			var statusReply bool
 			call("Coordinator.CompleteReduceTask", &reply.Id, &statusReply)
 
-			if statusReply {
-				fmt.Println("Reduce task completed successfully for Task Id: ", reply.Id)
-			} else {
-				fmt.Println("Failed to complete reduce task for Task Id: ", reply.Id)
-			}
+			// if statusReply {
+			// 	fmt.Println("Reduce task completed successfully for Task Id: ", reply.Id)
+			// } else {
+			// 	fmt.Println("Failed to complete reduce task for Task Id: ", reply.Id)
+			// }
 		}
 	}
 }
@@ -129,7 +129,7 @@ func callMapTask(mapf func(string, string) []KeyValue, task Task) error {
 		}
 
 		enc := json.NewEncoder(intFile)
-		for _, kv := range kva {
+		for _, kv := range buckets[i] {
 			enc.Encode(&kv)
 		}
 

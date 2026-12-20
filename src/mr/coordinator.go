@@ -7,6 +7,7 @@ import "os"
 import "net/rpc"
 import "net/http"
 import "sync"
+import "time"
 
 type TaskStatus int
 
@@ -19,6 +20,7 @@ const (
 type TaskTrack struct {
 	Task Task
 	Status TaskStatus
+	LeaseExpiration time.Time
 }
 
 type Coordinator struct {
@@ -68,14 +70,20 @@ func (c *Coordinator) createMapTasks() {
 
 func (c *Coordinator) getMapTaskLocked(args *Task, reply *Task) error {
 	for i := range c.mapTasks {
+		if c.mapTasks[i].Status == InProgress && time.Now().After(c.mapTasks[i].LeaseExpiration) {
+			c.mapTasks[i].Status = Idle
+		}
+
 		if c.mapTasks[i].Status == Idle {
 			c.mapTasks[i].Status = InProgress
+			c.mapTasks[i].LeaseExpiration = time.Now().Add(10 * time.Second) // Set lease expiration to 10 seconds from now
+
 			reply.Id = c.mapTasks[i].Task.Id
 			reply.Type = c.mapTasks[i].Task.Type
 			reply.Filename = c.mapTasks[i].Task.Filename
 			reply.NReduce = c.mapTasks[i].Task.NReduce
 
-			fmt.Printf("Assigned map task with ID %d to worker\n", reply.Id)
+			// fmt.Printf("Assigned map task with ID %d to worker\n", reply.Id)
 			return nil
 		}
 	}
@@ -84,7 +92,7 @@ func (c *Coordinator) getMapTaskLocked(args *Task, reply *Task) error {
 	reply.Type = Wait
 	reply.Filename = ""
 
-	fmt.Println("No idle map tasks available, worker will wait")
+	// fmt.Println("No idle map tasks available, worker will wait")
 	return nil
 }
 
@@ -100,12 +108,12 @@ func (c *Coordinator) CompleteMapTask(args *int, reply *bool) error {
 	c.mapTasks[*args].Status = Completed
 	c.pendingMapTasks--
 
-	fmt.Printf("Map task with ID %d marked as completed\n", *args)
+	// fmt.Printf("Map task with ID %d marked as completed\n", *args)
 
 	*reply = true
 
 	if c.pendingMapTasks == 0 {
-		fmt.Println("All map tasks completed. Coordinator can proceed to reduce phase.")
+		// fmt.Println("All map tasks completed. Coordinator can proceed to reduce phase.")
 		c.createReduceTasksLocked()
 	}
 
@@ -127,7 +135,7 @@ func (c *Coordinator) createReduceTasksLocked() {
 				Status: Idle,
 			})
 
-		fmt.Printf("Created reduce task with ID %d\n", i)
+		// fmt.Printf("Created reduce task with ID %d\n", i)
 	}
 
 	c.pendingReduceTasks = len(c.reduceTasks)
@@ -135,14 +143,20 @@ func (c *Coordinator) createReduceTasksLocked() {
 
 func (c *Coordinator) getReduceTasksLocked(args *Task, reply *Task) error {
 	for i := range c.reduceTasks {
+		if c.reduceTasks[i].Status == InProgress && time.Now().After(c.reduceTasks[i].LeaseExpiration) {
+			c.reduceTasks[i].Status = Idle
+		}
+
 		if c.reduceTasks[i].Status == Idle {
 			c.reduceTasks[i].Status = InProgress
+			c.reduceTasks[i].LeaseExpiration = time.Now().Add(10 * time.Second) // Set lease expiration to 10 seconds from now
+
 			reply.Id = c.reduceTasks[i].Task.Id
 			reply.Type = c.reduceTasks[i].Task.Type
 			reply.Filename = c.reduceTasks[i].Task.Filename
 			reply.NMap = c.reduceTasks[i].Task.NMap
 
-			fmt.Printf("Assigned reduce task with ID %d to worker\n", reply.Id)
+			// fmt.Printf("Assigned reduce task with ID %d to worker\n", reply.Id)
 			return nil
 		}
 	}
@@ -151,7 +165,7 @@ func (c *Coordinator) getReduceTasksLocked(args *Task, reply *Task) error {
 	reply.Type = Wait
 	reply.Filename = ""
 
-	fmt.Println("No idle reduce tasks available, worker will wait")
+	// fmt.Println("No idle reduce tasks available, worker will wait")
 	return nil
 }
 
@@ -167,13 +181,13 @@ func (c *Coordinator) CompleteReduceTask(args *int, reply *bool) error {
 	c.reduceTasks[*args].Status = Completed
 	c.pendingReduceTasks--
 
-	fmt.Printf("Reduce task with ID %d marked as completed\n", *args)
+	// fmt.Printf("Reduce task with ID %d marked as completed\n", *args)
 
 	*reply = true
 
-	if c.pendingReduceTasks == 0 {
-		fmt.Println("All reduce tasks completed. Coordinator can proceed to reduce phase.")
-	}
+	// if c.pendingReduceTasks == 0 {
+	// 	fmt.Println("All reduce tasks completed. Coordinator can proceed to reduce phase.")
+	// }
 
 	return nil
 }
@@ -192,7 +206,7 @@ func (c *Coordinator) GetTask(args *Task, reply *Task) error {
 	reply.Id = -1
 	reply.Type = Exit
 	reply.Filename = ""
-	fmt.Println("All tasks completed. Worker can exit.")
+	// fmt.Println("All tasks completed. Worker can exit.")
 	return nil
 }
 
