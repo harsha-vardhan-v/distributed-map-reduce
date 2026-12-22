@@ -1,7 +1,7 @@
 package kvsrv
 
 import (
-	"fmt"
+	// "fmt"
 	"log"
 	"sync"
 
@@ -62,24 +62,39 @@ func (kv *KVServer) Get(args *rpc.GetArgs, reply *rpc.GetReply) {
 // args.Version is 0, and returns ErrNoKey otherwise.
 func (kv *KVServer) Put(args *rpc.PutArgs, reply *rpc.PutReply) {
 	// Your code here.
+	// fmt.Printf("Server: Received key=%s value=%s version=%d\n", args.Key, args.Value, args.Version)
+
 	if args.Version == 0 {
 		kv.mu.Lock()
 		defer kv.mu.Unlock()
+
+		if _, ok := kv.data[args.Key]; ok {
+			reply.Err = rpc.ErrVersion
+			return
+		}
 
 		kv.data[args.Key] = Record{
 			value: args.Value,
 			version: args.Version + 1,
 		}
+
+		reply.Err = rpc.OK
+
 	} else {
 		kv.mu.Lock()
 		defer kv.mu.Unlock()
 
 		if record, ok := kv.data[args.Key]; ok {
+			// fmt.Printf("Server: Existing key=%s value=%s version=%d\n", args.Key, record.value, record.version)
 			if record.version == args.Version {
 				kv.data[args.Key] = Record{
 					value: args.Value,
 					version: args.Version + 1,
 				}
+
+				reply.Err = rpc.OK
+				return
+
 			} else {
 				reply.Err = rpc.ErrVersion
 				return
@@ -90,9 +105,10 @@ func (kv *KVServer) Put(args *rpc.PutArgs, reply *rpc.PutReply) {
 		}
 	}
 
-	for key, record := range kv.data {
-		fmt.Printf("Key: %s, Value: %s, Version: %d\n", key, record.value, record.version)
-	}
+	// fmt.Printf("Server\n")
+	// for key, record := range kv.data {
+	// 	fmt.Printf("Key: %s, Value: %s, Version: %d\n", key, record.value, record.version)
+	// }
 }
 
 
