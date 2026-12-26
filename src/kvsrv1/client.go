@@ -3,11 +3,12 @@ package kvsrv
 import (
 	// "fmt"
 
-	"6.5840/kvsrv1/rpc"
-	"6.5840/kvtest1"
-	"6.5840/tester1"
-)
+	"time"
 
+	"6.5840/kvsrv1/rpc"
+	kvtest "6.5840/kvtest1"
+	tester "6.5840/tester1"
+)
 
 type Clerk struct {
 	clnt   *tester.Clnt
@@ -46,6 +47,8 @@ func (ck *Clerk) Get(key string) (string, rpc.Tversion, rpc.Err) {
 		if ok {
 			break
 		}
+
+		time.Sleep(100 * time.Millisecond)
 	}
 
 	if reply.Err == rpc.OK {
@@ -79,21 +82,31 @@ func (ck *Clerk) Put(key, value string, version rpc.Tversion) rpc.Err {
 	}
 
 	args := rpc.PutArgs{
-		Key:	 key,
+		Key:     key,
 		Value:   value,
 		Version: version,
 	}
 
 	// fmt.Printf("Clerk: Put key=%s value=%s version=%d\n", key, value, version)
 
-	reply := rpc.PutReply{}
+	uncertain := false
 
-	ok := ck.clnt.Call(ck.server, "KVServer.Put", &args, &reply)
+	for {
+		reply := rpc.PutReply{}
 
-	if !ok {
-		return rpc.ErrNoKey
+		ok := ck.clnt.Call(ck.server, "KVServer.Put", &args, &reply)
+
+		if !ok {
+			uncertain = true
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+
+		if reply.Err == rpc.ErrVersion && uncertain {
+			return rpc.ErrMaybe
+		}
+
+		return reply.Err
 	}
-
-	return reply.Err
 	// return rpc.ErrNoKey
 }
