@@ -38,7 +38,7 @@ func MakeLock(ck kvtest.IKVClerk, lockname string) *Lock {
 		case rpc.OK, rpc.ErrVersion:
 			return lk
 
-		case rpc.ErrNoKey:
+		case rpc.ErrNoKey, rpc.ErrMaybe:
 			_, _, status := lk.ck.Get(lk.Name)
 			if status == rpc.OK {
 				return lk
@@ -72,9 +72,14 @@ func (lk *Lock) Acquire() {
 				return
 			}
 
+			time.Sleep(100 * time.Millisecond)
+
+		case "L" + lk.client:
+			return
+
 		default:
 			// fmt.Printf("Lock %v is already acquired. Waiting\n", lk.Name)
-			time.Sleep(5 * time.Millisecond)
+			time.Sleep(100 * time.Millisecond)
 		}
 	}
 }
