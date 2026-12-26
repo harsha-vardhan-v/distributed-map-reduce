@@ -1,11 +1,14 @@
 package kvsrv
 
 import (
-	"6.5840/kvsrv1/rpc"
-	"6.5840/kvtest1"
-	"6.5840/tester1"
-)
+	// "fmt"
 
+	"time"
+
+	"6.5840/kvsrv1/rpc"
+	kvtest "6.5840/kvtest1"
+	tester "6.5840/tester1"
+)
 
 type Clerk struct {
 	clnt   *tester.Clnt
@@ -30,6 +33,28 @@ func MakeClerk(clnt *tester.Clnt, server string) kvtest.IKVClerk {
 // arguments. Additionally, reply must be passed as a pointer.
 func (ck *Clerk) Get(key string) (string, rpc.Tversion, rpc.Err) {
 	// You will have to modify this function.
+	if key == "" {
+		return "", 0, rpc.ErrNoKey
+	}
+
+	args := rpc.GetArgs{Key: key}
+	reply := rpc.GetReply{}
+
+	var ok bool
+
+	for {
+		ok = ck.clnt.Call(ck.server, "KVServer.Get", &args, &reply)
+		if ok {
+			break
+		}
+
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	if reply.Err == rpc.OK {
+		return reply.Value, reply.Version, rpc.OK
+	}
+
 	return "", 0, rpc.ErrNoKey
 }
 
@@ -52,5 +77,36 @@ func (ck *Clerk) Get(key string) (string, rpc.Tversion, rpc.Err) {
 // arguments. Additionally, reply must be passed as a pointer.
 func (ck *Clerk) Put(key, value string, version rpc.Tversion) rpc.Err {
 	// You will have to modify this function.
-	return rpc.ErrNoKey
+	if key == "" {
+		return rpc.ErrNoKey
+	}
+
+	args := rpc.PutArgs{
+		Key:     key,
+		Value:   value,
+		Version: version,
+	}
+
+	// fmt.Printf("Clerk: Put key=%s value=%s version=%d\n", key, value, version)
+
+	uncertain := false
+
+	for {
+		reply := rpc.PutReply{}
+
+		ok := ck.clnt.Call(ck.server, "KVServer.Put", &args, &reply)
+
+		if !ok {
+			uncertain = true
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+
+		if reply.Err == rpc.ErrVersion && uncertain {
+			return rpc.ErrMaybe
+		}
+
+		return reply.Err
+	}
+	// return rpc.ErrNoKey
 }
