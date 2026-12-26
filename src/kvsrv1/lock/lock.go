@@ -1,10 +1,11 @@
 package lock
 
 import (
+	"log"
 	"time"
 
-	"6.5840/kvtest1"
 	"6.5840/kvsrv1/rpc"
+	kvtest "6.5840/kvtest1"
 )
 
 type Lock struct {
@@ -14,7 +15,8 @@ type Lock struct {
 	// MakeLock().
 	ck kvtest.IKVClerk
 	// You may add code here
-	Name string
+	Name   string
+	client string
 }
 
 // The tester calls MakeLock() and passes in a k/v clerk; your code can
@@ -24,47 +26,84 @@ type Lock struct {
 // lockname argument; locks with different names should be
 // independent.
 func MakeLock(ck kvtest.IKVClerk, lockname string) *Lock {
-	lk := &Lock{ck: ck}
-	// You may add code here
-	lk.Name = lockname
-
-	if ok := lk.ck.Put(lk.Name, "UL", 0); ok != rpc.OK {
-		return nil
+	lk := &Lock{
+		ck:     ck,
+		Name:   lockname,
+		client: kvtest.RandValue(4),
 	}
+	// You may add code here
 
-	return lk
+	for {
+		switch err := ck.Put(lk.Name, "UL", 0); err {
+		case rpc.OK, rpc.ErrVersion:
+			return lk
+
+		case rpc.ErrNoKey:
+			_, _, status := lk.ck.Get(lk.Name)
+			if status == rpc.OK {
+				return lk
+			} else if status != rpc.ErrNoKey {
+				return nil
+			}
+			time.Sleep(50 * time.Millisecond)
+
+		default:
+			return nil
+		}
+	}
 }
 
 func (lk *Lock) Acquire() {
 	// Your code here
-	state, version, err := lk.ck.Get(lk.Name)
-
-	if err != rpc.OK {
-		return
-	}
-
 	for {
-		if state == "UL" {
-			ok := lk.ck.Put(lk.Name, "L", version)
+		state, version, err := lk.ck.Get(lk.Name)
 
-			if ok != rpc.OK {
-				time.Sleep(5 * time.Second)
-			} else {
-				break
+		if err != rpc.OK {
+			log.Fatalf("Unable to acquire lock %v", lk.Name)
+			return
+		}
+
+		switch state {
+		case "UL":
+			errPut := lk.ck.Put(lk.Name, "L"+lk.client, version)
+
+			if errPut == rpc.OK {
+				// fmt.Printf("Lock %v Acquired by Client %v\n", lk.Name, lk.client)
+				return
 			}
+
+		default:
+			// fmt.Printf("Lock %v is already acquired. Waiting\n", lk.Name)
+			time.Sleep(5 * time.Millisecond)
 		}
 	}
 }
 
 func (lk *Lock) Release() {
-	// Your code here
-	state, version, _ := lk.ck.Get(lk.Name)
+	owner := "L" + lk.client
 
-	if state == "UL" {
-		return
+	for {
+		state, version, err := lk.ck.Get(lk.Name)
+		if err != rpc.OK {
+			log.Fatalf("Unable to release lock %v", lk.Name)
+			return
+		}
+
+		if state == "UL" || state != owner {
+			return
+		}
+
+		switch ok := lk.ck.Put(lk.Name, "UL", version); ok {
+		case rpc.OK:
+			return
+
+		case rpc.ErrVersion, rpc.ErrMaybe:
+			continue
+
+		default:
+			log.Fatalf("Unable to release lock %v", lk.Name)
+		}
 	}
-
-	lk.ck.Put(lk.Name, "UL", version)
 
 	// if ok != rpc.OK {
 	// 	time.Sleep(5 * time.Second)
